@@ -73,6 +73,21 @@ jobs:
           dir=$(ls -d output/food-????-??-?? | sort | tail -1)
           python export_parquet.py "$dir"
 
+      - name: Сохранить полный срез в репозитории
+        run: |
+          file=$(ls output/food-????-??-??.parquet | sort | tail -1)
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add "$file"
+          if ! git diff --cached --quiet; then
+            git commit -m "data: полный пищевой срез $(basename "$file" .parquet)"
+            for attempt in 1 2 3; do
+              git pull --rebase origin main
+              git push origin HEAD:main && exit 0
+            done
+            exit 1
+          fi
+
       # Срез нужен для анализа и других проектов, а в раннере он
       # пропадёт вместе с ним, поэтому публикуется релизом weekly-full (один
       # релиз, внутри последние четыре недели: food-ГГГГ-ММ-ДД.parquet).

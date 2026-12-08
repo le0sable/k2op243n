@@ -62,7 +62,7 @@ python products.py --backfill                      # дописать в спр�
 | `parse_all_categories.py` | `output/ГГГГ-ММ-ДД/<категория>.json.gz` + `_manifest.json` |
 | `parse_food_categories.py` | `output/food-ГГГГ-ММ-ДД/<категория>.json.gz` + `_manifest.json` |
 | `parse_food.py` | `output/food_simferopol_ГГГГ-ММ-ДД.json.gz` |
-| `snapshot_prices.py` | `output/snapshots/ГГГГ-ММ-ДД.parquet` + пополняет `output/products.csv` — **только это и хранится в git** |
+| `snapshot_prices.py` | `output/snapshots/ГГГГ-ММ-ДД.parquet` + пополняет `output/products.csv` — хранится в git |
 
 **Справочник товаров.** В снимке у товара только `code`. Чтобы не запрашивать
 карточку ради названия, снимок попутно ведёт `output/products.csv`: код, название,
@@ -88,7 +88,7 @@ python products.py --backfill                      # дописать в спр�
 | workflow | когда | что делает |
 |---|---|---|
 | [snapshot.yml](.github/workflows/snapshot.yml) | ежедневно 07:00 MSK | `snapshot_prices.py` → коммит `output/snapshots/ГГГГ-ММ-ДД.parquet` и `output/products.csv` |
-| [weekly-full.yml](.github/workflows/weekly-full.yml) | понедельник 03:00 MSK (+ два досбора) | полный пищевой срез → Parquet → релиз `weekly-full` (последние 4 недели) |
+| [weekly-full.yml](.github/workflows/weekly-full.yml) | понедельник 03:00 MSK (+ два досбора) | полный пищевой срез → `output/food-ГГГГ-ММ-ДД.parquet` в git и релиз `weekly-full` (последние 4 недели) |
 
 Репозиторий публичный, минуты Actions бесплатны без лимита. Подводные камни:
 

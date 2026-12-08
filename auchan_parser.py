@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import re
 import sys
 import threading
 import time
@@ -27,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -89,6 +91,25 @@ class AuchanAPI:
     def _request(self, method: str, path: str, **kwargs) -> Any:
         time.sleep(THROTTLE)
         resp = self.session.request(method, f"{BASE}{path}", timeout=30, **kwargs)
+        if resp.status_code == 403:
+            # Log only bounded, explicitly selected metadata; never log cookies,
+            # query parameters, raw response bodies or request credentials.
+            def safe_header(name: str) -> str:
+                value = resp.headers.get(name, "unknown")[:160]
+                return re.sub(r"[^a-zA-Z0-9 ._/:;=+-]", "?", value)
+
+            body = resp.text[:8192].lower()
+            markers = [marker for marker in ("qrator", "cloudflare", "access denied", "forbidden", "captcha")
+                       if marker in body]
+            url = urlsplit(resp.url)
+            print(
+                f"API 403: method={method} host={url.hostname} path={url.path} "
+                f"server={safe_header('Server')} content-type={safe_header('Content-Type')} "
+                f"request-id={safe_header('X-Request-ID')} cf-ray={safe_header('CF-Ray')} "
+                f"retry-after={safe_header('Retry-After')} redirects={len(resp.history)} "
+                f"body-markers={','.join(markers) or 'none'}",
+                file=sys.stderr, flush=True,
+            )
         if resp.status_code == 401:
             # Qrator включил челлендж — значит темп запросов слишком высокий.
             raise RuntimeError(

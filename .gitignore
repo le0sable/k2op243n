@@ -12,6 +12,9 @@ output/snapshots/*
 # в снимках только коды, а он пополняется тем же ежедневным прогоном.
 !output/products.csv
 
+# Полные пищевые срезы Parquet
+!output/food-*.parquet
+
 # Логи прогонов
 *.log
 

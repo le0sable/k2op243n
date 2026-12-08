@@ -34,6 +34,9 @@ import statistics
 import sys
 import threading
 import time
+
+import requests
+
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -141,7 +144,25 @@ def fetch_tree_checked(
     и в историю не пишется, чтобы её не сбивать."""
 
     def load() -> tuple[list[dict], list[tuple[dict, list[str]]]]:
-        tree = fetch_tree(api, include_hidden)
+        # A 403 may be temporary or specific to a runner IP. Retry only the
+        # initial tree request, with a bounded delay; never treat it as data.
+        for attempt in range(3):
+            try:
+                tree = fetch_tree(api, include_hidden)
+                break
+            except requests.HTTPError as exc:
+                response = exc.response
+                if response is None or response.status_code != 403:
+                    raise
+                print(
+                    f"API categories: HTTP 403 (attempt {attempt + 1}/3); "
+                    f"server={response.headers.get('Server', 'unknown')}, "
+                    f"content-type={response.headers.get('Content-Type', 'unknown')}",
+                    file=sys.stderr,
+                )
+                if attempt == 2:
+                    raise
+                time.sleep(60)
         if roots is not None:
             tree = [n for n in tree if n.get("code") in roots]
             missing = roots - {n.get("code") for n in tree}

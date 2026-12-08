@@ -31,11 +31,15 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Снять цены
-        run: python snapshot_prices.py
+        id: snapshot
+        run: |
+          day=$(date -u -d '+3 hours' +%F)
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+          python snapshot_prices.py --date "$day"
 
       - name: Закоммитить снимок
         run: |
-          day=$(date -u -d '+3 hours' +%F)
+          day="${{ steps.snapshot.outputs.day }}"
           file="output/snapshots/$day.parquet"
           if [ ! -f "$file" ]; then
             echo "::error::снимок $file не создан"
@@ -46,4 +50,8 @@ jobs:
           git add "$file" output/snapshots/_tree.json output/products.csv
           git diff --cached --quiet && echo "снимок за $day уже в репозитории" && exit 0
           git commit -m "data: снимок цен $day"
-          git push
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            git push origin HEAD:main && exit 0
+          done
+          exit 1
