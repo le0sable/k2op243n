@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: '0 4 * * *'
   workflow_dispatch:        # кнопка «запустить сейчас» в интерфейсе
+    inputs:
+      runner:
+        description: 'Раннер (ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest)'
+        required: false
+        default: 'ubuntu-latest'
 
 permissions:
   contents: write           # workflow коммитит снимок обратно в репозиторий
@@ -18,7 +23,7 @@ concurrency:
 
 jobs:
   snapshot:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 20     # обычный прогон — меньше минуты; отсечка от зависаний
     steps:
       - uses: actions/checkout@v7
@@ -32,15 +37,17 @@ jobs:
 
       - name: Снять цены
         id: snapshot
+        shell: bash
         env:
           HTTPS_PROXY: ${{ secrets.AUCHAN_PROXY }}
           HTTP_PROXY: ${{ secrets.AUCHAN_PROXY }}
         run: |
-          day=$(date -u -d '+3 hours' +%F)
+          day=$(python -c "from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) + timedelta(hours=3)).strftime('%Y-%m-%d'))")
           echo "day=$day" >> "$GITHUB_OUTPUT"
           python snapshot_prices.py --date "$day"
 
       - name: Закоммитить снимок
+        shell: bash
         run: |
           day="${{ steps.snapshot.outputs.day }}"
           file="output/snapshots/$day.parquet"
