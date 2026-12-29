@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20     # обычный прогон — меньше минуты; отсечка от зависаний
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -32,6 +32,9 @@ jobs:
 
       - name: Снять цены
         id: snapshot
+        env:
+          HTTPS_PROXY: ${{ secrets.AUCHAN_PROXY }}
+          HTTP_PROXY: ${{ secrets.AUCHAN_PROXY }}
         run: |
           day=$(date -u -d '+3 hours' +%F)
           echo "day=$day" >> "$GITHUB_OUTPUT"

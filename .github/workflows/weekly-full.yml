@@ -34,9 +34,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -51,7 +51,7 @@ jobs:
       # нужен только для восстановления по restore-keys: подхватывает
       # последнюю сохранённую папку этой недели, если она есть.
       - name: Восстановить незавершённый прогон этой недели
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: output/food-*
           key: food-${{ steps.week.outputs.key }}-${{ github.run_id }}
@@ -59,11 +59,16 @@ jobs:
             food-${{ steps.week.outputs.key }}-
 
       - name: Обойти пищевые категории
+        env:
+          HTTPS_PROXY: ${{ secrets.AUCHAN_PROXY }}
+          HTTP_PROXY: ${{ secrets.AUCHAN_PROXY }}
+          AUCHAN_WORKERS: '6'
+          AUCHAN_THROTTLE: '0.15'
         run: python parse_food_categories.py
 
       - name: Сохранить прогресс на случай досбора
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: output/food-*
           key: food-${{ steps.week.outputs.key }}-${{ github.run_id }}

@@ -32,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
 
-from auchan_parser import MERCHANT_ID, MERCHANT_NAME, WORKERS, AuchanAPI
+from auchan_parser import MERCHANT_ID, MERCHANT_NAME, WORKERS, APIBlockedError, AuchanAPI
 from parse_all_categories import fetch_tree_checked
 from parse_food import ALCOHOL_ROOT, FOOD_ROOTS
 from products import PRODUCTS_PATH, catalog_record
@@ -83,6 +83,8 @@ def _fetch_categories(api: AuchanAPI, nodes: list[dict], total: int = 0,
             done += 1
             try:
                 items = future.result()
+            except APIBlockedError:
+                raise
             except Exception as exc:  # сеть, 5xx после ретраев самого HTTP-клиента
                 failed.append(node)
                 print(f"  ! {node.get('code')}: {exc}", file=sys.stderr)

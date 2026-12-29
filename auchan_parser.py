@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import os
 import re
 import sys
 import threading
@@ -53,13 +54,18 @@ REVIEWS_PER_PAGE = 100
 # Замер на живом API: 6 потоков дают ~9.6 карточек/с, 16 — ~19.6, 20 — уже 17.1,
 # а 32 без паузы проваливаются до 4.6 (сервер начинает придерживать соединения).
 # 16/0.05 — верхняя точка перед деградацией, ошибок на ней не было.
-WORKERS = 16
-THROTTLE = 0.05  # пауза между запросами внутри воркера, сек
+# Для долгих прогонов в CI можно переопределить через AUCHAN_WORKERS / AUCHAN_THROTTLE.
+WORKERS = int(os.environ.get("AUCHAN_WORKERS", "16"))
+THROTTLE = float(os.environ.get("AUCHAN_THROTTLE", "0.05"))  # пауза между запросами внутри воркера, сек
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+
+
+class APIBlockedError(RuntimeError):
+    """Qrator заблокировал доступ (401/403) — дальнейшие ретраи с этого IP бессмысленны."""
 
 
 class AuchanAPI:
@@ -110,9 +116,15 @@ class AuchanAPI:
                 f"body-markers={','.join(markers) or 'none'}",
                 file=sys.stderr, flush=True,
             )
+            server = resp.headers.get("Server", "").lower()
+            content_type = resp.headers.get("Content-Type", "").lower()
+            if "qrator" in server or "text/html" in content_type:
+                raise APIBlockedError(
+                    "403 от Qrator — доступ с этого IP заблокирован."
+                )
         if resp.status_code == 401:
             # Qrator включил челлендж — значит темп запросов слишком высокий.
-            raise RuntimeError(
+            raise APIBlockedError(
                 "401 от Qrator — API временно закрылось. Снизьте WORKERS / увеличьте THROTTLE."
             )
         resp.raise_for_status()

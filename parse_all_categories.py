@@ -46,6 +46,7 @@ from auchan_parser import (
     MERCHANT_NAME,
     REGION_ID,
     WORKERS,
+    APIBlockedError,
     AuchanAPI,
     build_record,
     category_files,
@@ -144,25 +145,9 @@ def fetch_tree_checked(
     и в историю не пишется, чтобы её не сбивать."""
 
     def load() -> tuple[list[dict], list[tuple[dict, list[str]]]]:
-        # A 403 may be temporary or specific to a runner IP. Retry only the
-        # initial tree request, with a bounded delay; never treat it as data.
-        for attempt in range(3):
-            try:
-                tree = fetch_tree(api, include_hidden)
-                break
-            except requests.HTTPError as exc:
-                response = exc.response
-                if response is None or response.status_code != 403:
-                    raise
-                print(
-                    f"API categories: HTTP 403 (attempt {attempt + 1}/3); "
-                    f"server={response.headers.get('Server', 'unknown')}, "
-                    f"content-type={response.headers.get('Content-Type', 'unknown')}",
-                    file=sys.stderr,
-                )
-                if attempt == 2:
-                    raise
-                time.sleep(60)
+        # После 403 от Qrator IP раннера сразу уходит в TCP-блекхол, поэтому
+        # APIBlockedError не ретраим — падаем сразу, не сжигая 4 минуты на таймауты.
+        tree = fetch_tree(api, include_hidden)
         if roots is not None:
             tree = [n for n in tree if n.get("code") in roots]
             missing = roots - {n.get("code") for n in tree}
@@ -288,6 +273,8 @@ class Collector:
                 try:
                     record = future.result()
                     records.append(record) if record else failed.append(code)
+                except APIBlockedError:
+                    raise
                 except Exception as exc:
                     failed.append(code)
                     print(f"    ! {code}: {exc}", file=sys.stderr)
@@ -405,6 +392,8 @@ def write_by_category(
     skipped = 0
     repaired = 0
     failed_categories: list[tuple[dict, list[str]]] = []
+    consecutive_timeouts = 0
+    aborted_reason: str | None = None
 
     for index, (node, path) in enumerate(leaves, 1):
         code = node.get("code")
@@ -427,6 +416,11 @@ def write_by_category(
                 print(f"[{index}/{len(leaves)}] {label[:60]} — дособираю {len(pending)} карточек")
                 try:
                     entry = _repair_category(collector, done_path, existing)
+                except APIBlockedError as exc:
+                    aborted_reason = str(exc)
+                    print(f"::error::обход прерван на [{index}/{len(leaves)}] {label}: {exc}",
+                          file=sys.stderr)
+                    break
                 except Exception as exc:
                     # файл остаётся как был, со своим списком недостающих кодов,
                     # так что следующий прогон попробует ещё раз
@@ -435,6 +429,7 @@ def write_by_category(
                     manifest.append(done_meta | {"file": done_path.name})
                     total_products += done_meta.get("products_total", 0)
                     continue
+                consecutive_timeouts = 0
                 repaired += entry.pop("repaired")
                 manifest.append(entry)
                 total_products += entry["products_total"]
@@ -448,11 +443,29 @@ def write_by_category(
 
         try:
             entry = _harvest_category(collector, node, path, out_dir)
+        except APIBlockedError as exc:
+            aborted_reason = str(exc)
+            print(f"::error::обход прерван на [{index}/{len(leaves)}] {label}: {exc}",
+                  file=sys.stderr)
+            break
+        except requests.exceptions.ConnectTimeout as exc:
+            consecutive_timeouts += 1
+            print(f"[{index}/{len(leaves)}] {label} — ОШИБКА: {exc}", file=sys.stderr)
+            failed_categories.append((node, path))
+            if consecutive_timeouts >= 3:
+                aborted_reason = (
+                    f"{consecutive_timeouts} ConnectTimeout подряд — вероятно, IP заблокирован"
+                )
+                print(f"::error::обход прерван: {aborted_reason}", file=sys.stderr)
+                break
+            continue
         except Exception as exc:
+            consecutive_timeouts = 0
             print(f"[{index}/{len(leaves)}] {label} — ОШИБКА: {exc}", file=sys.stderr)
             failed_categories.append((node, path))
             continue
 
+        consecutive_timeouts = 0
         manifest.append(entry)
         total_products += entry["products_total"]
         elapsed = time.time() - started
@@ -463,7 +476,7 @@ def write_by_category(
             f"| осталось ~{eta / 60:.0f} мин"
         )
 
-    if failed_categories:
+    if failed_categories and not aborted_reason:
         preview = ", ".join((n.get("code") or "?") for n, _ in failed_categories[:10])
         print(f"\n! не удалось обойти категорий с первой попытки: {len(failed_categories)} "
               f"({preview}) — повторяю через 30 секунд", file=sys.stderr)
@@ -528,6 +541,9 @@ def write_by_category(
     print(f"  строк в файлах:   {total_products} (товар может быть в нескольких категориях)")
     print(f"  сэкономлено запросов кэшем: {collector.requests_saved}")
     print(f"  папка:            {out_dir}")
+    if aborted_reason:
+        print(f"  прервано:         {aborted_reason}", file=sys.stderr)
+        return 1
     return 0
 
 
